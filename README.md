@@ -2,7 +2,7 @@
 
 Applies your Escape From Tarkov NVIDIA desktop color preset when the game runs, then restores defaults when you quit. Optionally, set `focusOnly` to apply game colors only while EFT is the foreground window.
 
-> **Experimental:** `focusOnly` has not been extensively tested. Leave it `false` to use the standard process-based behavior.
+> **EXPERIMENTAL — FOCUS-ONLY / ALT-TAB MODE:** With `"focusOnly": true`, **ALT-TAB away from EFT switches back to default colors**; returning to EFT reapplies game colors. This has not been extensively tested. Leave it `false` to use the standard process-based behavior.
 
 | Setting | Default | Game (shipped) |
 |--------|---------|----------------|
@@ -84,7 +84,7 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 
 1. Starts/attaches to Battlestate launcher, or Steam if BSG is missing (`launchMode: auto`).
 2. By default, `EscapeFromTarkov.exe` running → **game** preset.
-3. With `"focusOnly": true`, EFT focused → **game** preset; alt-tab → **default** preset; returning to EFT reapplies the game preset.
+3. With `"focusOnly": true`: EFT focused → **game** preset; **ALT-TAB away from EFT → default preset**; return to EFT → **game** preset.
 4. Game closes → **default** preset.
 5. Exits when the session ends (not a 24/7 background service).
 
