@@ -23,6 +23,10 @@ internal sealed class AppConfig
     [JsonPropertyName("gameOnly")]
     public bool GameOnly { get; set; }
 
+    /// <summary>If true, apply game colors only while the EFT window is foreground.</summary>
+    [JsonPropertyName("focusOnly")]
+    public bool FocusOnly { get; set; }
+
     /// <summary>Hides the console window in --session / --watch. One-shot commands stay visible.</summary>
     [JsonPropertyName("hideConsole")]
     public bool HideConsole { get; set; }

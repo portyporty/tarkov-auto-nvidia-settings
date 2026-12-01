@@ -1,6 +1,8 @@
 # TarkovNvColor
 
-Applies your Escape From Tarkov NVIDIA desktop color preset when the game runs, then restores defaults when you quit.
+Applies your Escape From Tarkov NVIDIA desktop color preset when the game runs, then restores defaults when you quit. Optionally, set `focusOnly` to apply game colors only while EFT is the foreground window.
+
+> **Experimental:** `focusOnly` has not been extensively tested. Leave it `false` to use the standard process-based behavior.
 
 | Setting | Default | Game (shipped) |
 |--------|---------|----------------|
@@ -81,9 +83,10 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 ## What `--session` does
 
 1. Starts/attaches to Battlestate launcher, or Steam if BSG is missing (`launchMode: auto`).
-2. `EscapeFromTarkov.exe` running → **game** preset.
-3. Game closes → **default** preset.
-4. Exits when the session ends (not a 24/7 background service).
+2. By default, `EscapeFromTarkov.exe` running → **game** preset.
+3. With `"focusOnly": true`, EFT focused → **game** preset; alt-tab → **default** preset; returning to EFT reapplies the game preset.
+4. Game closes → **default** preset.
+5. Exits when the session ends (not a 24/7 background service).
 
 ## Launch modes
 
@@ -100,7 +103,7 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 .\TarkovNvColor.exe --session --launcher "C:\Battlestate Games\BsgLauncher\BsgLauncher.exe"
 ```
 
-Or set `"gameOnly": true` / `"launchMode": "steam"` in `config.json`.
+Or set `"gameOnly": true`, `"focusOnly": true`, or `"launchMode": "steam"` in `config.json`.
 
 ## Hidden console (optional, not recommended)
 
@@ -137,6 +140,7 @@ Must sit next to `TarkovNvColor.exe`.
   "launchMode": "auto",
   "steamAppId": 3932890,
   "gameOnly": false,
+  "focusOnly": false,
   "hideConsole": false,
   "pollMs": 3000,
   "brightnessPercent": 50,
@@ -177,7 +181,7 @@ Copy into a clean folder:
 
 - Best with borderless / windowed fullscreen Tarkov on the main monitor.
 - Control Panel sliders may lag the real image briefly; the image path is NVAPI.
-- Alt-tab focus-based restore is **not** supported (process-based only).
+- Set `"focusOnly": true` to restore the configured default preset on alt-tab and reapply game colors when EFT regains focus. Focus is checked every 100 ms while EFT is running; color settings are only written when focus state changes.
 - Not affiliated with Battlestate Games or NVIDIA.
 - Use at your own risk. If something looks wrong, run `5-Reset-Colors.bat` / `--reset` or restore defaults in NVIDIA Control Panel.
 

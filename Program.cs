@@ -9,6 +9,8 @@ internal static class Program
 {
     private static AppConfig _cfg = null!;
     private static bool _tarkovActive;
+    private static bool? _gamePresetApplied;
+    private const int FocusPollMs = 100;
 
     private static int Main(string[] args)
     {
@@ -92,6 +94,9 @@ internal static class Program
 
         Console.WriteLine($"  Game preset:     C{g.Contrast}%  G{g.Gamma:0.00}  DV{g.DigitalVibrance}%");
         Console.WriteLine($"  Default preset:  C{d.Contrast}%  G{d.Gamma:0.00}  DV{d.DigitalVibrance}%");
+        Console.WriteLine($"  Focus-only colors: {(_cfg.FocusOnly ? "on" : "off")} (focusOnly in config.json)");
+        if (_cfg.FocusOnly)
+            Console.WriteLine($"  Foreground check: every {FocusPollMs}ms while the game runs");
         if (gameOnly)
         {
             Console.WriteLine($"  1) Wait for {game}.exe (launcher ignored)");
@@ -106,7 +111,7 @@ internal static class Program
             Console.WriteLine($"  4) BSG: exit when launcher+game closed | Steam: exit when game closed");
         }
 
-        Console.WriteLine($"  Poll every {_cfg.PollMs / 1000.0:0.#}s while session is alive.\n");
+        Console.WriteLine($"  Session poll: every {_cfg.PollMs / 1000.0:0.#}s outside the game-focus loop.\n");
 
         Console.CancelKeyPress += (_, e) =>
         {
@@ -144,16 +149,22 @@ internal static class Program
         }
 
         _tarkovActive = IsProcessRunning(game);
+        _gamePresetApplied = null;
         try
         {
             if (_tarkovActive)
             {
-                Apply(_cfg.GamePreset, Parts.All);
-                Log("Game already running → game preset");
+                var useGamePreset = !_cfg.FocusOnly || IsGameForeground(game);
+                Apply(useGamePreset ? _cfg.GamePreset : _cfg.DefaultPreset, Parts.All);
+                _gamePresetApplied = useGamePreset;
+                Log(_cfg.FocusOnly
+                    ? useGamePreset ? "EFT is foreground → game preset" : "EFT is in background → default preset"
+                    : "Game already running → game preset");
             }
             else if (!gameOnly)
             {
                 Apply(_cfg.DefaultPreset, Parts.All);
+                _gamePresetApplied = false;
                 Log("waiting for Play → default");
             }
             else
@@ -167,56 +178,83 @@ internal static class Program
             return 1;
         }
 
+        var nextPresetApplyAttemptUtc = DateTime.MinValue;
         while (true)
         {
             var launcherUp = IsProcessRunning(launcher);
             var steamUp = IsProcessRunning("steam");
             var gameUp = IsProcessRunning(game);
+            var gameClosedThisIteration = false;
 
             if (gameUp && !_tarkovActive)
             {
-                try
-                {
-                    Apply(_cfg.GamePreset, Parts.All);
-                    _tarkovActive = true;
-                    Log("Game started → game preset");
-                }
-                catch (Exception ex)
-                {
-                    Log($"apply failed: {ex.Message}");
-                }
+                _tarkovActive = true;
+                Log("Game process started.");
             }
             else if (!gameUp && _tarkovActive)
             {
+                _tarkovActive = false;
+                gameClosedThisIteration = true;
+                Log("Game process closed.");
+                if (_gamePresetApplied == true)
+                    nextPresetApplyAttemptUtc = DateTime.MinValue;
+            }
+
+            bool? desiredGamePreset = null;
+            if (gameUp)
+                desiredGamePreset = !_cfg.FocusOnly || IsGameForeground(game);
+            else if (_gamePresetApplied.HasValue)
+                desiredGamePreset = false;
+
+            if (desiredGamePreset.HasValue && desiredGamePreset != _gamePresetApplied &&
+                DateTime.UtcNow >= nextPresetApplyAttemptUtc)
+            {
                 try
                 {
-                    Apply(_cfg.DefaultPreset, Parts.All);
-                    _tarkovActive = false;
-                    Log("Game closed → default preset");
+                    var useGamePreset = desiredGamePreset.Value;
+                    Apply(useGamePreset ? _cfg.GamePreset : _cfg.DefaultPreset, Parts.All);
+                    _gamePresetApplied = useGamePreset;
+                    nextPresetApplyAttemptUtc = DateTime.MinValue;
+
+                    if (_cfg.FocusOnly)
+                        Log(useGamePreset ? "EFT focused → game preset" : "EFT lost focus → default preset");
+                    else
+                        Log(useGamePreset ? "Game started → game preset" : "Game closed → default preset");
                 }
                 catch (Exception ex)
                 {
-                    Log($"restore failed: {ex.Message}");
+                    nextPresetApplyAttemptUtc = DateTime.UtcNow.AddMilliseconds(Math.Max(_cfg.PollMs, 500));
+                    Log(desiredGamePreset.Value
+                        ? $"apply failed: {ex.Message}"
+                        : $"restore failed: {ex.Message}");
                 }
+            }
 
-                if (exitWhenBothClosed && (gameOnly || steamMode))
-                {
-                    Log(gameOnly
-                        ? "game-only: game closed → exiting."
-                        : "Steam session: game closed → exiting.");
-                    return 0;
-                }
+            if (gameClosedThisIteration && exitWhenBothClosed && (gameOnly || steamMode))
+            {
+                Log(gameOnly
+                    ? "game-only: game closed → exiting."
+                    : "Steam session: game closed → exiting.");
+                return 0;
             }
 
             if (gameOnly)
             {
-                Thread.Sleep(_cfg.PollMs);
+                Thread.Sleep(_cfg.FocusOnly && gameUp ? FocusPollMs : _cfg.PollMs);
                 continue;
             }
 
             if (exitWhenBothClosed && !steamMode && !launcherUp && !gameUp)
             {
-                try { Apply(_cfg.DefaultPreset, Parts.All); } catch { /* ignore */ }
+                if (_gamePresetApplied != false)
+                {
+                    try
+                    {
+                        Apply(_cfg.DefaultPreset, Parts.All);
+                        _gamePresetApplied = false;
+                    }
+                    catch { /* ignore */ }
+                }
                 Log("launcher + game both closed → session end, exiting.");
                 return 0;
             }
@@ -226,13 +264,21 @@ internal static class Program
                 Thread.Sleep(_cfg.PollMs);
                 if (!IsProcessRunning("steam") && !IsProcessRunning(game) && !IsProcessRunning(launcher))
                 {
-                    try { Apply(_cfg.DefaultPreset, Parts.All); } catch { /* ignore */ }
+                    if (_gamePresetApplied != false)
+                    {
+                        try
+                        {
+                            Apply(_cfg.DefaultPreset, Parts.All);
+                            _gamePresetApplied = false;
+                        }
+                        catch { /* ignore */ }
+                    }
                     Log("Steam not running and game never started → exiting.");
                     return 0;
                 }
             }
 
-            Thread.Sleep(_cfg.PollMs);
+            Thread.Sleep(_cfg.FocusOnly && gameUp ? FocusPollMs : _cfg.PollMs);
         }
     }
 
@@ -370,6 +416,28 @@ internal static class Program
         }
         catch
         {
+            return false;
+        }
+    }
+
+    private static bool IsGameForeground(string gameProcess)
+    {
+        var foregroundWindow = GetForegroundWindow();
+        if (foregroundWindow == IntPtr.Zero)
+            return false;
+
+        _ = GetWindowThreadProcessId(foregroundWindow, out var foregroundProcessId);
+        if (foregroundProcessId == 0 || foregroundProcessId > int.MaxValue)
+            return false;
+
+        try
+        {
+            using var process = Process.GetProcessById((int)foregroundProcessId);
+            return string.Equals(process.ProcessName, gameProcess, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            // The foreground window can disappear between lookup and process inspection.
             return false;
         }
     }
@@ -593,6 +661,12 @@ internal static class Program
     private static extern IntPtr GetParent(IntPtr hWnd);
 
     [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     private static int Usage()
@@ -607,6 +681,7 @@ internal static class Program
               Current default: C{d.Contrast}%  G{d.Gamma:0.00}  DV{d.DigitalVibrance}%
               Launch mode:     {_cfg.LaunchMode} (steam AppId {_cfg.SteamAppId})
               Hide console:    {(_cfg.HideConsole ? "on" : "off")} ("hideConsole" in config.json)
+              Focus-only:      {(_cfg.FocusOnly ? "on" : "off")} ("focusOnly" in config.json)
 
               --session [--steam | --bsg | --game-only] [--hidden | --show-console]
                         [--launcher "C:\path\BsgLauncher.exe"]
@@ -614,6 +689,8 @@ internal static class Program
 
               --session --game-only
                   Ignore launcher. Colors only while EscapeFromTarkov.exe runs.
+
+              Set "focusOnly": true in config.json to use game colors only while EFT is foreground.
 
               --session --hidden
                   No console window. Stop it from Task Manager, then --reset.
