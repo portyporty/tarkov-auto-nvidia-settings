@@ -26,7 +26,7 @@ internal static class Program
             string? forceMode = null;
             var gameOnly = _cfg.GameOnly;
             var hideConsole = _cfg.HideConsole;
-            var startInTray = false;
+            var startInTray = _cfg.StartInTray;
             for (var i = 1; i < args.Length; i++)
             {
                 if (args[i].Equals("--launcher", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
@@ -38,9 +38,15 @@ internal static class Program
                 else if (args[i].Equals("--game-only", StringComparison.OrdinalIgnoreCase))
                     gameOnly = true;
                 else if (args[i].Equals("--hidden", StringComparison.OrdinalIgnoreCase))
+                {
                     hideConsole = true;
+                    startInTray = false;
+                }
                 else if (args[i].Equals("--show-console", StringComparison.OrdinalIgnoreCase))
+                {
                     hideConsole = false;
+                    startInTray = false;
+                }
                 else if (args[i].Equals("--tray", StringComparison.OrdinalIgnoreCase))
                     startInTray = true;
             }
@@ -49,20 +55,7 @@ internal static class Program
             TrayIconController? trayController = null;
             if (startInTray)
             {
-                var tray = new TrayIconController(() => _exitRequested = true);
-                try
-                {
-                    tray.Start();
-                    trayController = tray;
-                    Console.WriteLine("Tray icon ready — double-click it to show the console.");
-                    HideConsoleWindow(detachIfSoleProcess: false);
-                }
-                catch (Exception ex)
-                {
-                    tray.Dispose();
-                    Console.Error.WriteLine($"Tray icon could not start: {ex.Message}");
-                    Console.Error.WriteLine("Continuing with the console visible.");
-                }
+                trayController = StartTrayController();
             }
             else if (hideConsole)
             {
@@ -82,10 +75,21 @@ internal static class Program
 
         if (args.Length is 1 && args[0].Equals("--watch", StringComparison.OrdinalIgnoreCase))
         {
-            if (_cfg.HideConsole)
+            _exitRequested = false;
+            TrayIconController? trayController = null;
+            if (_cfg.StartInTray)
+                trayController = StartTrayController();
+            else if (_cfg.HideConsole)
                 HideConsoleWindow();
 
-            return RunSession(null, null, startLauncherIfNeeded: false, exitWhenBothClosed: false, gameOnly: true);
+            try
+            {
+                return RunSession(null, null, startLauncherIfNeeded: false, exitWhenBothClosed: false, gameOnly: true);
+            }
+            finally
+            {
+                trayController?.Dispose();
+            }
         }
 
         if (args.Length >= 2 && args[0].Equals("--apply", StringComparison.OrdinalIgnoreCase))
@@ -103,6 +107,25 @@ internal static class Program
         }
 
         return Usage();
+    }
+
+    private static TrayIconController? StartTrayController()
+    {
+        var tray = new TrayIconController(() => _exitRequested = true);
+        try
+        {
+            tray.Start();
+            Console.WriteLine("Tray icon ready — double-click it to show the console.");
+            HideConsoleWindow(detachIfSoleProcess: false);
+            return tray;
+        }
+        catch (Exception ex)
+        {
+            tray.Dispose();
+            Console.Error.WriteLine($"Tray icon could not start: {ex.Message}");
+            Console.Error.WriteLine("Continuing with the console visible.");
+            return null;
+        }
     }
 
     private static int RunSession(string? launcherPath, string? forceMode, bool startLauncherIfNeeded, bool exitWhenBothClosed, bool gameOnly)
@@ -789,6 +812,7 @@ internal static class Program
               Current game:    C{g.Contrast}%  G{g.Gamma:0.00}  DV{g.DigitalVibrance}%
               Current default: C{d.Contrast}%  G{d.Gamma:0.00}  DV{d.DigitalVibrance}%
               Launch mode:     {_cfg.LaunchMode} (steam AppId {_cfg.SteamAppId})
+              Start in tray:   {(_cfg.StartInTray ? "on" : "off")} ("startInTray" in config.json)
               Hide console:    {(_cfg.HideConsole ? "on" : "off")} ("hideConsole" in config.json)
               Focus-only:      {(_cfg.FocusOnly ? "on" : "off")} ("focusOnly" in config.json)
 
@@ -806,6 +830,8 @@ internal static class Program
 
               --session --steam --tray
                   Start with a tray icon. Double-click to show the console; use its menu to exit.
+
+              Set "startInTray": false in config.json, or use --show-console, to start visibly.
 
               --apply game | default
               --apply cg-game | cg-default | dv-game | dv-default

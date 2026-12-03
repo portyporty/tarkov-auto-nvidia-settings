@@ -31,7 +31,11 @@ internal sealed class AppConfig
     [JsonPropertyName("focusOnly")]
     public bool FocusOnly { get; set; }
 
-    /// <summary>Hides the console window in --session / --watch. One-shot commands stay visible.</summary>
+    /// <summary>If true, start session and watch modes hidden with a tray icon.</summary>
+    [JsonPropertyName("startInTray")]
+    public bool StartInTray { get; set; } = true;
+
+    /// <summary>Hides the console without a tray icon when startInTray is false.</summary>
     [JsonPropertyName("hideConsole")]
     public bool HideConsole { get; set; }
 

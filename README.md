@@ -97,9 +97,9 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 | `bsg` | Battlestate only |
 | `steam` | Steam only |
 
-`3-Start-Steam.bat` starts with a tray icon. After EFT closes, colors return to the default preset immediately. TarkovNvColor then waits briefly for BSG Launcher; if found, it stays alive until both launcher and game close. The wait defaults to 10 seconds and can be changed with `launcherReturnGraceMs` in `config.json`.
+After EFT closes in Steam mode, colors return to the default preset immediately. TarkovNvColor then waits briefly for BSG Launcher; if found, it stays alive until both launcher and game close. The wait defaults to 10 seconds and can be changed with `launcherReturnGraceMs` in `config.json`.
 
-Double-click the TarkovNvColor tray icon to show the console. Right-click it to show or hide the console, or choose **Exit and restore colors**. Add `--tray` to another `--session` command to use tray mode there too.
+By default, every session entry point starts in the tray: all session BAT files, Start Menu launches, and `--watch`. Double-click the tray icon to show the console. Right-click it to show or hide the console, or choose **Exit and restore colors**.
 
 ```powershell
 .\TarkovNvColor.exe --session --bsg
@@ -112,13 +112,11 @@ Double-click the TarkovNvColor tray icon to show the console. Right-click it to 
 
 Or set `"gameOnly": true`, `"focusOnly": true`, or `"launchMode": "steam"` in `config.json`.
 
-## Hidden console (optional, not recommended)
+## Console visibility
 
-`"hideConsole": true` hides the console for session/watch modes.
+`"startInTray": true` (default) starts session/watch modes hidden with a tray icon. Set it to `false` to keep the console visible. `hideConsole` hides it completely when tray mode is disabled. For a `--session` launch, `--hidden` and `--show-console` override the config.
 
-Prefer leaving it visible: you see errors and can `Ctrl+C` (restores colors). If hidden and something sticks, end `TarkovNvColor.exe` in Task Manager, then run `5-Reset-Colors.bat`.
-
-For an accessible hidden session, use `--session --tray` (with `--steam` or `--bsg` if needed). It starts with a tray icon; the tray menu can restore the console or exit while restoring default colors.
+The tray menu can restore the console or exit while restoring default colors. If a session is hidden without a tray icon and something sticks, end `TarkovNvColor.exe` in Task Manager, then run `5-Reset-Colors.bat`.
 
 ```powershell
 .\TarkovNvColor.exe --session --hidden
@@ -132,7 +130,7 @@ For an accessible hidden session, use `--session --tray` (with `--steam` or `--b
 | `--session` | Launcher-aware session |
 | `--session --steam` / `--bsg` / `--game-only` | Launch / watch variants |
 | `--session --hidden` / `--show-console` | Console visibility |
-| `--session --tray` | Start hidden with a tray icon and restore/exit controls |
+| `--session --tray` | Start hidden with a tray icon |
 | `--session --launcher "path"` | Explicit `BsgLauncher.exe` |
 | `--apply game` / `--apply default` | One-shot presets from `config.json` |
 | `--reset` | Neutral baseline on the primary monitor |
@@ -152,6 +150,7 @@ Must sit next to `TarkovNvColor.exe`.
   "launcherReturnGraceMs": 10000,
   "gameOnly": false,
   "focusOnly": false,
+  "startInTray": true,
   "hideConsole": false,
   "pollMs": 3000,
   "brightnessPercent": 50,

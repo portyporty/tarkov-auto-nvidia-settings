@@ -7,6 +7,7 @@
   "launcherReturnGraceMs": 10000,
   "gameOnly": false,
   "focusOnly": false,
+  "startInTray": true,
   "hideConsole": false,
   "pollMs": 3000,
   "brightnessPercent": 50,
