@@ -65,7 +65,8 @@ internal static class Program
             try
             {
                 return RunSession(launcherPath, forceMode, startLauncherIfNeeded: !gameOnly,
-                    exitWhenBothClosed: true, gameOnly: gameOnly);
+                    exitWhenBothClosed: true, gameOnly: gameOnly,
+                    hideConsoleAfterStartup: trayController is not null);
             }
             finally
             {
@@ -84,7 +85,8 @@ internal static class Program
 
             try
             {
-                return RunSession(null, null, startLauncherIfNeeded: false, exitWhenBothClosed: false, gameOnly: true);
+                return RunSession(null, null, startLauncherIfNeeded: false, exitWhenBothClosed: false, gameOnly: true,
+                    hideConsoleAfterStartup: trayController is not null);
             }
             finally
             {
@@ -128,7 +130,8 @@ internal static class Program
         }
     }
 
-    private static int RunSession(string? launcherPath, string? forceMode, bool startLauncherIfNeeded, bool exitWhenBothClosed, bool gameOnly)
+    private static int RunSession(string? launcherPath, string? forceMode, bool startLauncherIfNeeded,
+        bool exitWhenBothClosed, bool gameOnly, bool hideConsoleAfterStartup = false)
     {
         var game = _cfg.GameProcess;
         var launcher = _cfg.LauncherProcess;
@@ -204,6 +207,9 @@ internal static class Program
                 Thread.Sleep(250);
         }
 
+        if (hideConsoleAfterStartup)
+            HideConsoleWindow(detachIfSoleProcess: false);
+
         _tarkovActive = IsProcessRunning(game);
         var gameWasObserved = _tarkovActive;
         _gamePresetApplied = null;
@@ -235,6 +241,11 @@ internal static class Program
             return 1;
         }
 
+        var hideConsoleOnFirstSessionProcess = hideConsoleAfterStartup &&
+            !IsProcessRunning(launcher) && !IsProcessRunning("steam") && !IsProcessRunning(game);
+        if (hideConsoleAfterStartup)
+            HideConsoleWindow(detachIfSoleProcess: false);
+
         var nextPresetApplyAttemptUtc = DateTime.MinValue;
         while (true)
         {
@@ -257,6 +268,12 @@ internal static class Program
             var steamUp = IsProcessRunning("steam");
             var gameUp = IsProcessRunning(game);
             var gameClosedThisIteration = false;
+
+            if (hideConsoleOnFirstSessionProcess && (launcherUp || steamUp || gameUp))
+            {
+                HideConsoleWindow(detachIfSoleProcess: false);
+                hideConsoleOnFirstSessionProcess = false;
+            }
 
             if (gameUp && !_tarkovActive)
             {
