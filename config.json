@@ -4,7 +4,6 @@
   "launcherPath": null,
   "launchMode": "auto",
   "steamAppId": 3932890,
-  "launcherReturnGraceMs": 10000,
   "gameOnly": false,
   "focusOnly": false,
   "startInTray": true,

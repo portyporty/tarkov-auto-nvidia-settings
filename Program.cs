@@ -164,7 +164,7 @@ internal static class Program
             Console.WriteLine($"  1) Start BSG launcher or Steam Tarkov → we stay alive");
             Console.WriteLine($"  2) Play → {game}.exe → game colors");
             Console.WriteLine($"  3) Game closes → default colors");
-            Console.WriteLine($"  4) BSG: exit when launcher+game closed | Steam: wait up to {_cfg.LauncherReturnGraceMs / 1000.0:0.#}s for BSG after EFT closes");
+            Console.WriteLine($"  4) Exit after the game and launcher processes close");
         }
 
         Console.WriteLine($"  Session poll: every {_cfg.PollMs / 1000.0:0.#}s outside the game-focus loop.\n");
@@ -236,7 +236,6 @@ internal static class Program
         }
 
         var nextPresetApplyAttemptUtc = DateTime.MinValue;
-        DateTime? launcherReturnDeadlineUtc = null;
         while (true)
         {
             if (_exitRequested)
@@ -263,7 +262,6 @@ internal static class Program
             {
                 _tarkovActive = true;
                 gameWasObserved = true;
-                launcherReturnDeadlineUtc = null;
                 Log("Game process started.");
             }
             else if (!gameUp && _tarkovActive)
@@ -311,39 +309,19 @@ internal static class Program
                 return 0;
             }
 
-            if (exitWhenBothClosed && steamMode && gameWasObserved && !_tarkovActive && !gameUp)
+            if (exitWhenBothClosed && steamMode && gameWasObserved && !_tarkovActive && !gameUp && !launcherUp)
             {
-                if (launcherUp)
+                if (_gamePresetApplied != false)
                 {
-                    launcherReturnDeadlineUtc = null;
+                    try
+                    {
+                        Apply(_cfg.DefaultPreset, Parts.All);
+                        _gamePresetApplied = false;
+                    }
+                    catch { /* best effort on session exit */ }
                 }
-                else
-                {
-                    if (!launcherReturnDeadlineUtc.HasValue)
-                    {
-                        launcherReturnDeadlineUtc = DateTime.UtcNow.AddMilliseconds(_cfg.LauncherReturnGraceMs);
-                        Log($"No {launcher} detected; waiting up to {_cfg.LauncherReturnGraceMs / 1000.0:0.#}s before ending the Steam session.");
-                    }
-
-                    if (DateTime.UtcNow >= launcherReturnDeadlineUtc.Value)
-                    {
-                        if (IsProcessRunning(launcher) || IsProcessRunning(game))
-                        {
-                            launcherReturnDeadlineUtc = null;
-                        }
-                        else
-                        {
-                            Log($"{launcher} did not return; Steam session ending.");
-                            return 0;
-                        }
-                    }
-
-                    if (launcherReturnDeadlineUtc.HasValue)
-                    {
-                        Thread.Sleep(Math.Min(_cfg.PollMs, 500));
-                        continue;
-                    }
-                }
+                Log("launcher + game both closed → Steam session end, exiting.");
+                return 0;
             }
 
             if (gameOnly)

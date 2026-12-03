@@ -86,8 +86,7 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 2. By default, `EscapeFromTarkov.exe` running → **game** preset.
 3. With `"focusOnly": true`: EFT focused → **game** preset; **ALT-TAB away from EFT → default preset**; return to EFT → **game** preset.
 4. Game closes → **default** preset immediately.
-5. In Steam mode, the session waits up to `launcherReturnGraceMs` for BSG Launcher to return. If it appears, the session stays open until the launcher and game are both closed; if it does not, the session exits after the wait.
-6. In BSG mode, exits when the launcher and game are both closed (not a 24/7 background service).
+5. In BSG and Steam modes, the session stays open while the launcher or game process is running, then exits after both close (not a 24/7 background service).
 
 ## Launch modes
 
@@ -97,7 +96,7 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 | `bsg` | Battlestate only |
 | `steam` | Steam only |
 
-After EFT closes in Steam mode, colors return to the default preset immediately. TarkovNvColor then waits briefly for BSG Launcher; if found, it stays alive until both launcher and game close. The wait defaults to 10 seconds and can be changed with `launcherReturnGraceMs` in `config.json`.
+After EFT closes in Steam mode, colors return to the default preset immediately. TarkovNvColor keeps monitoring the BSG Launcher and exits when both the launcher and game processes are closed.
 
 By default, every session entry point starts in the tray: all session BAT files, Start Menu launches, and `--watch`. Double-click the tray icon to show the console. Right-click it to show or hide the console, or choose **Exit and restore colors**.
 
@@ -147,7 +146,6 @@ Must sit next to `TarkovNvColor.exe`.
   "launcherPath": null,
   "launchMode": "auto",
   "steamAppId": 3932890,
-  "launcherReturnGraceMs": 10000,
   "gameOnly": false,
   "focusOnly": false,
   "startInTray": true,

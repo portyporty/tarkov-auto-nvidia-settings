@@ -19,10 +19,6 @@ internal sealed class AppConfig
     [JsonPropertyName("steamAppId")]
     public int SteamAppId { get; set; } = 3932890;
 
-    /// <summary>After EFT closes in Steam mode, wait this long for BSG Launcher to appear.</summary>
-    [JsonPropertyName("launcherReturnGraceMs")]
-    public int LauncherReturnGraceMs { get; set; } = 10000;
-
     /// <summary>If true, ignore launcher — only toggle colors based on EscapeFromTarkov.</summary>
     [JsonPropertyName("gameOnly")]
     public bool GameOnly { get; set; }
@@ -114,7 +110,6 @@ internal sealed class AppConfig
         };
         if (SteamAppId <= 0)
             SteamAppId = 3932890;
-        LauncherReturnGraceMs = Math.Clamp(LauncherReturnGraceMs, 1000, 60000);
     }
 }
 
