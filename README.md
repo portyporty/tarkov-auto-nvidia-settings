@@ -85,8 +85,9 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 1. Starts/attaches to Battlestate launcher, or Steam if BSG is missing (`launchMode: auto`).
 2. By default, `EscapeFromTarkov.exe` running → **game** preset.
 3. With `"focusOnly": true`: EFT focused → **game** preset; **ALT-TAB away from EFT → default preset**; return to EFT → **game** preset.
-4. Game closes → **default** preset.
-5. Exits when the session ends (not a 24/7 background service).
+4. Game closes → **default** preset immediately.
+5. In Steam mode, the session waits up to `launcherReturnGraceMs` for BSG Launcher to return. If it appears, the session stays open until the launcher and game are both closed; if it does not, the session exits after the wait.
+6. In BSG mode, exits when the launcher and game are both closed (not a 24/7 background service).
 
 ## Launch modes
 
@@ -96,9 +97,15 @@ Easy way to open PowerShell there: click the folder address bar, type `powershel
 | `bsg` | Battlestate only |
 | `steam` | Steam only |
 
+`3-Start-Steam.bat` starts with a tray icon. After EFT closes, colors return to the default preset immediately. TarkovNvColor then waits briefly for BSG Launcher; if found, it stays alive until both launcher and game close. The wait defaults to 10 seconds and can be changed with `launcherReturnGraceMs` in `config.json`.
+
+Double-click the TarkovNvColor tray icon to show the console. Right-click it to show or hide the console, or choose **Exit and restore colors**. Add `--tray` to another `--session` command to use tray mode there too.
+
 ```powershell
 .\TarkovNvColor.exe --session --bsg
 .\TarkovNvColor.exe --session --steam
+.\TarkovNvColor.exe --session --tray
+.\TarkovNvColor.exe --session --steam --tray
 .\TarkovNvColor.exe --session --game-only
 .\TarkovNvColor.exe --session --launcher "C:\Battlestate Games\BsgLauncher\BsgLauncher.exe"
 ```
@@ -110,6 +117,8 @@ Or set `"gameOnly": true`, `"focusOnly": true`, or `"launchMode": "steam"` in `c
 `"hideConsole": true` hides the console for session/watch modes.
 
 Prefer leaving it visible: you see errors and can `Ctrl+C` (restores colors). If hidden and something sticks, end `TarkovNvColor.exe` in Task Manager, then run `5-Reset-Colors.bat`.
+
+For an accessible hidden session, use `--session --tray` (with `--steam` or `--bsg` if needed). It starts with a tray icon; the tray menu can restore the console or exit while restoring default colors.
 
 ```powershell
 .\TarkovNvColor.exe --session --hidden
@@ -123,6 +132,7 @@ Prefer leaving it visible: you see errors and can `Ctrl+C` (restores colors). If
 | `--session` | Launcher-aware session |
 | `--session --steam` / `--bsg` / `--game-only` | Launch / watch variants |
 | `--session --hidden` / `--show-console` | Console visibility |
+| `--session --tray` | Start hidden with a tray icon and restore/exit controls |
 | `--session --launcher "path"` | Explicit `BsgLauncher.exe` |
 | `--apply game` / `--apply default` | One-shot presets from `config.json` |
 | `--reset` | Neutral baseline on the primary monitor |
@@ -139,6 +149,7 @@ Must sit next to `TarkovNvColor.exe`.
   "launcherPath": null,
   "launchMode": "auto",
   "steamAppId": 3932890,
+  "launcherReturnGraceMs": 10000,
   "gameOnly": false,
   "focusOnly": false,
   "hideConsole": false,
@@ -184,7 +195,3 @@ Copy into a clean folder:
 - Set `"focusOnly": true` to restore the configured default preset on alt-tab and reapply game colors when EFT regains focus. Focus is checked every 100 ms while EFT is running; color settings are only written when focus state changes.
 - Not affiliated with Battlestate Games or NVIDIA.
 - Use at your own risk. If something looks wrong, run `5-Reset-Colors.bat` / `--reset` or restore defaults in NVIDIA Control Panel.
-
-
-
-

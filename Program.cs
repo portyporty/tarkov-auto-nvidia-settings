@@ -10,6 +10,7 @@ internal static class Program
     private static AppConfig _cfg = null!;
     private static bool _tarkovActive;
     private static bool? _gamePresetApplied;
+    private static volatile bool _exitRequested;
     private const int FocusPollMs = 100;
 
     private static int Main(string[] args)
@@ -25,6 +26,7 @@ internal static class Program
             string? forceMode = null;
             var gameOnly = _cfg.GameOnly;
             var hideConsole = _cfg.HideConsole;
+            var startInTray = false;
             for (var i = 1; i < args.Length; i++)
             {
                 if (args[i].Equals("--launcher", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
@@ -39,12 +41,43 @@ internal static class Program
                     hideConsole = true;
                 else if (args[i].Equals("--show-console", StringComparison.OrdinalIgnoreCase))
                     hideConsole = false;
+                else if (args[i].Equals("--tray", StringComparison.OrdinalIgnoreCase))
+                    startInTray = true;
             }
 
-            if (hideConsole)
+            _exitRequested = false;
+            TrayIconController? trayController = null;
+            if (startInTray)
+            {
+                var tray = new TrayIconController(() => _exitRequested = true);
+                try
+                {
+                    tray.Start();
+                    trayController = tray;
+                    Console.WriteLine("Tray icon ready — double-click it to show the console.");
+                    HideConsoleWindow(detachIfSoleProcess: false);
+                }
+                catch (Exception ex)
+                {
+                    tray.Dispose();
+                    Console.Error.WriteLine($"Tray icon could not start: {ex.Message}");
+                    Console.Error.WriteLine("Continuing with the console visible.");
+                }
+            }
+            else if (hideConsole)
+            {
                 HideConsoleWindow();
+            }
 
-            return RunSession(launcherPath, forceMode, startLauncherIfNeeded: !gameOnly, exitWhenBothClosed: true, gameOnly: gameOnly);
+            try
+            {
+                return RunSession(launcherPath, forceMode, startLauncherIfNeeded: !gameOnly,
+                    exitWhenBothClosed: true, gameOnly: gameOnly);
+            }
+            finally
+            {
+                trayController?.Dispose();
+            }
         }
 
         if (args.Length is 1 && args[0].Equals("--watch", StringComparison.OrdinalIgnoreCase))
@@ -79,7 +112,7 @@ internal static class Program
         var g = _cfg.Game;
         var d = _cfg.Default;
         var mode = forceMode ?? _cfg.LaunchMode;
-        var steamMode = false;
+        var steamMode = mode is "steam";
 
         Console.WriteLine("TarkovNvColor — session mode");
         Console.WriteLine($"  Config: {AppConfig.ResolvedPath}");
@@ -108,7 +141,7 @@ internal static class Program
             Console.WriteLine($"  1) Start BSG launcher or Steam Tarkov → we stay alive");
             Console.WriteLine($"  2) Play → {game}.exe → game colors");
             Console.WriteLine($"  3) Game closes → default colors");
-            Console.WriteLine($"  4) BSG: exit when launcher+game closed | Steam: exit when game closed");
+            Console.WriteLine($"  4) BSG: exit when launcher+game closed | Steam: wait up to {_cfg.LauncherReturnGraceMs / 1000.0:0.#}s for BSG after EFT closes");
         }
 
         Console.WriteLine($"  Session poll: every {_cfg.PollMs / 1000.0:0.#}s outside the game-focus loop.\n");
@@ -116,8 +149,8 @@ internal static class Program
         Console.CancelKeyPress += (_, e) =>
         {
             e.Cancel = true;
-            try { Apply(_cfg.DefaultPreset, Parts.All); } catch { /* ignore */ }
-            Environment.Exit(0);
+            _exitRequested = true;
+            Log("Exit requested — restoring default colors.");
         };
 
         if (!gameOnly && startLauncherIfNeeded && !IsProcessRunning(game))
@@ -149,6 +182,7 @@ internal static class Program
         }
 
         _tarkovActive = IsProcessRunning(game);
+        var gameWasObserved = _tarkovActive;
         _gamePresetApplied = null;
         try
         {
@@ -179,8 +213,24 @@ internal static class Program
         }
 
         var nextPresetApplyAttemptUtc = DateTime.MinValue;
+        DateTime? launcherReturnDeadlineUtc = null;
         while (true)
         {
+            if (_exitRequested)
+            {
+                if (_gamePresetApplied != false)
+                {
+                    try
+                    {
+                        Apply(_cfg.DefaultPreset, Parts.All);
+                        _gamePresetApplied = false;
+                    }
+                    catch { /* best effort on user-requested exit */ }
+                }
+                Log("Session stopped; default colors restored.");
+                return 0;
+            }
+
             var launcherUp = IsProcessRunning(launcher);
             var steamUp = IsProcessRunning("steam");
             var gameUp = IsProcessRunning(game);
@@ -189,6 +239,8 @@ internal static class Program
             if (gameUp && !_tarkovActive)
             {
                 _tarkovActive = true;
+                gameWasObserved = true;
+                launcherReturnDeadlineUtc = null;
                 Log("Game process started.");
             }
             else if (!gameUp && _tarkovActive)
@@ -230,12 +282,45 @@ internal static class Program
                 }
             }
 
-            if (gameClosedThisIteration && exitWhenBothClosed && (gameOnly || steamMode))
+            if (gameClosedThisIteration && exitWhenBothClosed && gameOnly)
             {
-                Log(gameOnly
-                    ? "game-only: game closed → exiting."
-                    : "Steam session: game closed → exiting.");
+                Log("game-only: game closed → exiting.");
                 return 0;
+            }
+
+            if (exitWhenBothClosed && steamMode && gameWasObserved && !_tarkovActive && !gameUp)
+            {
+                if (launcherUp)
+                {
+                    launcherReturnDeadlineUtc = null;
+                }
+                else
+                {
+                    if (!launcherReturnDeadlineUtc.HasValue)
+                    {
+                        launcherReturnDeadlineUtc = DateTime.UtcNow.AddMilliseconds(_cfg.LauncherReturnGraceMs);
+                        Log($"No {launcher} detected; waiting up to {_cfg.LauncherReturnGraceMs / 1000.0:0.#}s before ending the Steam session.");
+                    }
+
+                    if (DateTime.UtcNow >= launcherReturnDeadlineUtc.Value)
+                    {
+                        if (IsProcessRunning(launcher) || IsProcessRunning(game))
+                        {
+                            launcherReturnDeadlineUtc = null;
+                        }
+                        else
+                        {
+                            Log($"{launcher} did not return; Steam session ending.");
+                            return 0;
+                        }
+                    }
+
+                    if (launcherReturnDeadlineUtc.HasValue)
+                    {
+                        Thread.Sleep(Math.Min(_cfg.PollMs, 500));
+                        continue;
+                    }
+                }
             }
 
             if (gameOnly)
@@ -259,7 +344,8 @@ internal static class Program
                 return 0;
             }
 
-            if (exitWhenBothClosed && steamMode && !_tarkovActive && !gameUp && !steamUp && !launcherUp)
+            if (exitWhenBothClosed && steamMode && !gameWasObserved &&
+                !_tarkovActive && !gameUp && !steamUp && !launcherUp)
             {
                 Thread.Sleep(_cfg.PollMs);
                 if (!IsProcessRunning("steam") && !IsProcessRunning(game) && !IsProcessRunning(launcher))
@@ -618,7 +704,7 @@ internal static class Program
     /// Once hidden there is no Ctrl+C: killing the process from Task Manager leaves the game
     /// preset applied, so the user has to run --reset. Only used for long-running modes.
     /// </summary>
-    private static void HideConsoleWindow()
+    private static void HideConsoleWindow(bool detachIfSoleProcess = true)
     {
         try
         {
@@ -637,7 +723,7 @@ internal static class Program
             // A .bat still has cmd attached; keep that console and only leave the window hidden.
             var ids = new uint[16];
             var attached = GetConsoleProcessList(ids, (uint)ids.Length);
-            if (attached == 1)
+            if (detachIfSoleProcess && attached == 1)
                 FreeConsole();
         }
         catch
@@ -646,7 +732,30 @@ internal static class Program
         }
     }
 
+    internal static void HideConsoleFromTray() => HideConsoleWindow(detachIfSoleProcess: false);
+
+    internal static void ShowConsoleFromTray()
+    {
+        try
+        {
+            var handle = GetConsoleWindow();
+            if (handle == IntPtr.Zero)
+                return;
+
+            var parent = GetParent(handle);
+            if (parent != IntPtr.Zero)
+                ShowWindow(parent, SwRestore);
+            ShowWindow(handle, SwShow);
+        }
+        catch
+        {
+            // Best effort; console may have been detached by the host.
+        }
+    }
+
     private const int SwHide = 0;
+    private const int SwShow = 5;
+    private const int SwRestore = 9;
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetConsoleWindow();
@@ -683,7 +792,7 @@ internal static class Program
               Hide console:    {(_cfg.HideConsole ? "on" : "off")} ("hideConsole" in config.json)
               Focus-only:      {(_cfg.FocusOnly ? "on" : "off")} ("focusOnly" in config.json)
 
-              --session [--steam | --bsg | --game-only] [--hidden | --show-console]
+              --session [--steam | --bsg | --game-only] [--hidden | --show-console | --tray]
                         [--launcher "C:\path\BsgLauncher.exe"]
                   Start BSG/Steam or game-only watch; restore colors; exit.
 
@@ -694,6 +803,9 @@ internal static class Program
 
               --session --hidden
                   No console window. Stop it from Task Manager, then --reset.
+
+              --session --steam --tray
+                  Start with a tray icon. Double-click to show the console; use its menu to exit.
 
               --apply game | default
               --apply cg-game | cg-default | dv-game | dv-default
